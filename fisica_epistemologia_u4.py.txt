@@ -1,0 +1,117 @@
+
+import numpy as np
+from scipy.sparse import csr_matrix
+import matplotlib.pyplot as plt
+
+MU_FRICCION = 0.0350
+GAMMA_UNI = 0.0100
+ALPHA_VACIO = 0.9965
+ALPHA_ECOMP = 1.0 / 137.035999
+GAMMA_ROBIN = 1.5000
+BETA_POZO = 0.1700
+PHI_AUREO = (1.0 + np.sqrt(5.0)) / 2.0
+
+MU_UNIF = MU_FRICCION + ALPHA_ECOMP
+LAMBDA_LOG = float(np.log(1.0 / GAMMA_UNI))
+OMEGA_GARGANTA = ALPHA_VACIO - (LAMBDA_LOG * MU_UNIF)
+VENTANA_AUREA = 1.0 / (PHI_AUREO ** 2)
+
+anomalias = np.linspace(0.05, 1.20, 100)
+n_nodos_epist = 36
+pos_e = np.linspace(0.0, 1.0, n_nodos_epist)
+dist_e = np.abs(pos_e[:, None] - pos_e[None, :])
+
+costo_epiciclos = []
+coherencia_paradigma = []
+
+for anom in anomalias:
+    a_val = float(anom)
+    if a_val < OMEGA_GARGANTA:
+        g_rob = GAMMA_ROBIN * (1.0 + 0.35 * ((a_val / OMEGA_GARGANTA) ** 2))
+        c_ep = 15.0 + 35.0 * ((a_val / OMEGA_GARGANTA) ** 2)
+        torsion_ep = (a_val ** 2) * 1.2e7
+        acople_consenso = 1.0 - 0.14 * (a_val / OMEGA_GARGANTA)
+    else:
+        exceso = a_val - OMEGA_GARGANTA
+        g_rob = GAMMA_ROBIN * 1.35 * np.exp(-11.0 * exceso)
+        c_ep = 50.0 + 55.0 * (1.0 - np.exp(-7.5 * exceso))
+        torsion_ep = ((a_val / OMEGA_GARGANTA) ** 7.2) * 9.0e10
+        acople_consenso = max(0.04, 0.86 * np.exp(-15.0 * exceso))
+        
+    costo_epiciclos.append(float(c_ep))
+    b_nod = np.clip(ALPHA_VACIO * ((1.0 + torsion_ep * ((pos_e - 0.5) ** 2)) ** (-MU_UNIF)), BETA_POZO, ALPHA_VACIO)
+    
+    filas, cols, vals = [], [], []
+    for r in range(n_nodos_epist):
+        for c in range(n_nodos_epist):
+            d_ij = float(dist_e.item((r, c)))
+            if r != c and d_ij <= 0.22:
+                a_ij = 0.5 * (float(b_nod.item(r)) + float(b_nod.item(c))) * ((1.0 + g_rob * (d_ij ** 2)) ** (-MU_FRICCION))
+                l_ij = 1.0 / ((d_ij + 1e-4) ** a_ij)
+                if (r < 18 and c >= 18) or (r >= 18 and c < 18):
+                    l_ij *= acople_consenso
+                filas.append(r); cols.append(c); vals.append(l_ij)
+    A = csr_matrix((vals, (filas, cols)), shape=(n_nodos_epist, n_nodos_epist)).toarray()
+    gr = np.sum(A, axis=1) + 1e-12
+    D_is = np.diag(1.0 / np.sqrt(gr))
+    L_n = np.eye(n_nodos_epist) - (D_is @ A @ D_is)
+    coherencia_paradigma.append(float((np.sort(np.real(np.linalg.eigvalsh(L_n))) / 2.0).item(1)))
+
+gap_epist_norm = np.minimum(np.array(coherencia_paradigma) / float(coherencia_paradigma[0]) * 100.0, 100.0)
+umbral_revolucion = float(anomalias.item(int(np.flatnonzero(gap_epist_norm < 50.0).item(0))))
+
+densidad_datos = np.linspace(0.05, 1.0, 120)
+comprension_dataismo = 42.0 * (1.0 - np.exp(-3.5 * densidad_datos))
+comprension_u4_memoria = 98.0 * (1.0 - np.exp(-OMEGA_GARGANTA * 11.5 * densidad_datos))
+costo_landauer_ensamble = 100.0 * (densidad_datos ** (1.0 / ALPHA_VACIO))
+
+acc_ensamble_aureo = float(np.interp(VENTANA_AUREA, densidad_datos, comprension_u4_memoria))
+ahorro_ensamble = 100.0 - float(np.interp(VENTANA_AUREA, densidad_datos, costo_landauer_ensamble))
+
+print("=" * 78)
+print("   FÍSICA DE LA EPISTEMOLOGÍA Y ENSAMBLE POPULAR (MODELO U4)")
+print("=" * 78)
+print(f"1. TERMODINÁMICA DE PARADIGMAS (KUHN - CAPUTO):")
+print(f"   Inercia Epistémica (Pozo Dogmático)   : β_pozo = {BETA_POZO:.4f} | Barrera γ_Robin = {GAMMA_ROBIN:.4f}")
+print(f"--> AVULSIÓN PARADIGMÁTICA (Cierre λ₂)   : Anomalías = {umbral_revolucion:.3f} (Invariante Ω = {OMEGA_GARGANTA:.4f})")
+print("-" * 78)
+print(f"2. RESCATE ARCHIPIÉLAGO COLONIAL Y DENSIFICACIÓN DE DATOS DISCRETOS:")
+print(f"   Comprensión Causal en Ventana Áurea   : {acc_ensamble_aureo:.2f} % (con datos discretos locales)")
+print(f"--> AHORRO ENERGÉTICO LANDAUER ENSAMBLE : -{ahorro_ensamble:.1f} % frente a Big Data centralizado")
+print("=" * 78)
+
+fig1 = plt.figure(figsize=(13.5, 4.9), dpi=300)
+
+ax1 = fig1.add_subplot(1, 2, 1)
+ax1.plot(anomalias, gap_epist_norm, '-', color='navy', lw=2.5, label='Coherencia Paradigma Vigente ($\\lambda_2$ [%])')
+ax1.plot(anomalias, costo_epiciclos, '--', color='darkorange', lw=2.2, label='Costo Energético Parches / Epiciclos [u.a.]')
+ax1.axvline(OMEGA_GARGANTA, color='gray', ls=':', lw=1.6, label=f'Invariante Garganta ($\\Omega$ = {OMEGA_GARGANTA:.4f})')
+ax1.axvline(umbral_revolucion, color='crimson', ls='--', lw=1.8, label=f'Avulsión Paradigmática ({umbral_revolucion:.3f})')
+ax1.set_title('A. Termodinámica de Revoluciones Científicas (Kuhn-Caputo)')
+ax1.set_xlabel('Presión de Anomalías Empíricas Acumuladas'); ax1.set_ylabel('Coherencia Espectral / Costo Parches [%]')
+ax1.set_ylim(0, 112); ax1.legend(fontsize=7.3, loc='lower left'); ax1.grid(True, alpha=0.3)
+
+ax2 = fig1.add_subplot(1, 2, 2)
+ax2.plot(densidad_datos * 100.0, comprension_dataismo, '--', color='gray', lw=2.1, label='Hiper-Positivismo / Dataísmo Sin Teoría ($\\alpha = 1$)')
+ax2.plot(densidad_datos * 100.0, comprension_u4_memoria, '-', color='forestgreen', lw=2.5, label='Síntesis Causal con Memoria $U_4$ (Densificación CSR)')
+ax2.axvline(VENTANA_AUREA * 100.0, color='navy', ls=':', lw=1.8, label=f'Ensamble Popular Óptimo ($1/\\phi^2$ = 38.2%)')
+ax2.set_title('B. Densificación de Datos Discretos vs. Dataísmo')
+ax2.set_xlabel('Densidad de Datos Discretos Articulados [%]'); ax2.set_ylabel('Comprensión Causal y Soberanía Epistémica [%]')
+ax2.set_ylim(0, 108); ax2.legend(fontsize=7.4, loc='lower right'); ax2.grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.savefig('fig1_fisica_epistemologia_paradigmas.png', dpi=300)
+plt.close(fig1)
+
+fig2 = plt.figure(figsize=(12.5, 4.7), dpi=300)
+ax2a = fig2.add_subplot(1, 1, 1)
+ax2a.plot(densidad_datos * 100.0, comprension_u4_memoria, '-', color='purple', lw=2.6, label='Poder Explicativo Transdisciplinario $U_4$ [%]')
+ax2a.plot(densidad_datos * 100.0, costo_landauer_ensamble, '--', color='crimson', lw=2.2, label='Gasto Metabólico / Computacional de Landauer [%]')
+ax2a.axvline(VENTANA_AUREA * 100.0, color='forestgreen', ls='--', lw=1.9, label=f'Punto Óptimo Ensamble Popular (38.2% | Ahorro {ahorro_ensamble:.1f}%)')
+ax2a.set_title('El Modelo $U_4$ como Imán Transdisciplinario: Rescate de las Ciencias a la Sombra')
+ax2a.set_xlabel('Articulación de Saberes Periféricos y Datos Comunitarios [%]'); ax2a.set_ylabel('Magnitud Normalizada [%]')
+ax2a.set_ylim(0, 110); ax2a.legend(fontsize=7.8, loc='center right'); ax2a.grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.savefig('fig2_archipielago_colonial_ensamble_u4.png', dpi=300)
+plt.close(fig2)
